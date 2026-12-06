@@ -17,7 +17,8 @@ pypi-files: AUTHORS Changelog.md LICENSE README.md README.txt supportedsites \
         completions completion-bash completion-fish completion-zsh \
         doc issuetemplates supportedsites ot offlinetest codetest test \
         tar pypi-files lazy-extractors install uninstall \
-        all-extra yt-dlp-extra current-ejs-version
+        all-extra yt-dlp-extra current-ejs-version \
+        install-mp3-deps
 
 .IGNORE: current-ejs-version
 .SILENT: current-ejs-version
@@ -68,6 +69,12 @@ install: lazy-extractors yt-dlp yt-dlp.1 completions
 	install -m644 completions/zsh/_yt-dlp $(DESTDIR)$(SHAREDIR)/zsh/site-functions/_yt-dlp
 	mkdir -p $(DESTDIR)$(SHAREDIR)/fish/vendor_completions.d
 	install -m644 completions/fish/yt-dlp.fish $(DESTDIR)$(SHAREDIR)/fish/vendor_completions.d/yt-dlp.fish
+
+# Homebrew packages needed by identify-mp3.sh, normalize-mp3.sh, yt-mp3.sh
+MP3_BREW_PACKAGES = ffmpeg jq curl openssl rsgain
+install-mp3-deps:
+	@command -v brew >/dev/null 2>&1 || { echo "Homebrew is required: https://brew.sh" >&2; exit 1; }
+	brew install $(MP3_BREW_PACKAGES)
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/yt-dlp

@@ -132,3 +132,7 @@ yt-dlp-plugins
 
 # Packages
 yt_dlp_ejs/
+
+# Local secrets (keep .env.sample tracked)
+.env
+!.env.sample
