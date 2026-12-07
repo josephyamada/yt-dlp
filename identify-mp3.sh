@@ -7,6 +7,14 @@
 
 set -u
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "$SCRIPT_DIR/load-env.sh" ]; then
+    # shellcheck source=load-env.sh
+    . "$SCRIPT_DIR/load-env.sh"
+else
+    load_env() { :; }
+fi
+
 AUDD_API_URL="https://api.audd.io/"
 ACRCLOUD_PATH="/v1/identify"
 ORIGINAL_ARTIST=""
@@ -36,6 +44,7 @@ FILE_TOTAL=0
 
 # Run summary (TSV: status, service, input, output, artist, title, note).
 SUMMARY_FILE=""
+RESULT_FILE=""
 RESULT_STATUS=""
 RESULT_OUTPUT=""
 RESULT_NOTE=""
@@ -46,35 +55,6 @@ CLAUDE_CONFIDENCE=""
 # ------------------------------------------------------------
 # Helpers
 # ------------------------------------------------------------
-
-# Load KEY=VALUE pairs from .env next to this script. Values already set
-# (non-empty) in the environment win; the file is parsed, never executed.
-load_env() {
-    local env_file
-    env_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.env"
-    [ -f "$env_file" ] || return 0
-
-    local line key value
-    while IFS= read -r line || [ -n "$line" ]; do
-        line=${line%$'\r'}
-        case "$line" in
-            ""|\#*) continue ;;
-        esac
-        line=${line#export }
-        key=${line%%=*}
-        value=${line#*=}
-        case "$key" in
-            ""|*[!A-Za-z0-9_]*|[0-9]*) continue ;;
-        esac
-        case "$value" in
-            \"*\") value=${value#\"}; value=${value%\"} ;;
-            \'*\') value=${value#\'}; value=${value%\'} ;;
-        esac
-        if [ -z "${!key:-}" ] && [ -n "$value" ]; then
-            export "$key=$value"
-        fi
-    done < "$env_file"
-}
 
 cleanup() {
     if [ -n "$WORK_DIR" ] && [ -d "$WORK_DIR" ]; then
@@ -123,6 +103,7 @@ Rename/metadata decision:
       --no-rename    Never rename or update metadata.
 
 Other:
+      --result-file F  Write the final path of the (last) processed file to F.
   -h, --help         Show help.
 
 Credentials are read from .env next to this script (see .env.sample);
@@ -1303,6 +1284,14 @@ process_file() {
         RESULT_NOTE="${RESULT_NOTE:+$RESULT_NOTE; }AudD quota reached"
     fi
 
+    if [ -n "$RESULT_FILE" ]; then
+        if [ "$RESULT_STATUS" = "RENAMED" ] && [ -n "$RESULT_OUTPUT" ]; then
+            printf '%s\n' "$RESULT_OUTPUT" > "$RESULT_FILE"
+        else
+            printf '%s\n' "$input_path" > "$RESULT_FILE"
+        fi
+    fi
+
     if [ -n "$SUMMARY_FILE" ]; then
         printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
             "$RESULT_STATUS" "$SERVICE" "$input_path" "$RESULT_OUTPUT" \
@@ -1425,6 +1414,12 @@ main() {
                 shift
                 ;;
 
+            --result-file)
+                [ "$#" -ge 2 ] || die "--result-file needs a path."
+                RESULT_FILE="$2"
+                shift 2
+                ;;
+
             --)
                 shift
                 while [ "$#" -gt 0 ]; do
@@ -1463,7 +1458,8 @@ main() {
 
     SUMMARY_FILE=$(mktemp "${TMPDIR:-/tmp}/identify-mp3-summary.XXXXXX") ||
         die "Could not create summary file."
-    trap 'rm -f "$SUMMARY_FILE"' EXIT
+    trap 'cleanup; rm -f "$SUMMARY_FILE"' EXIT
+    trap 'echo; echo "Interrupted."; exit 130' INT TERM
 
     printf 'Found %d file(s) to check.\n' "$FILE_TOTAL"
 
