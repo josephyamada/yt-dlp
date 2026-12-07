@@ -695,24 +695,51 @@ find_ytdlp() {
     return 1
 }
 
+# Prints the YouTube video ID for a file: from a "... [videoid].mp3" name, else
+# from tags embedded at download time (youtube_id, or a youtube URL in
+# purl/comment), so it still works after the file has been renamed.
+youtube_id_of() {
+    local input="$1"
+    local base id tags
+
+    base=$(basename "$input")
+    case "$base" in
+        *\[???????????\].mp3|*\[???????????\].MP3)
+            id=${base%\]*}
+            printf '%s' "${id##*\[}"
+            return 0
+            ;;
+    esac
+
+    command -v ffprobe >/dev/null 2>&1 || return 1
+
+    id=$(ffprobe -v error -show_entries format_tags=youtube_id \
+        -of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null |
+        grep -Eo '^[A-Za-z0-9_-]{11}$' | head -n 1)
+
+    if [ -z "$id" ]; then
+        tags=$(ffprobe -v error -show_entries format_tags=purl,comment \
+            -of default=noprint_wrappers=1:nokey=1 "$input" 2>/dev/null)
+        id=$(printf '%s' "$tags" |
+            grep -Eo '(youtu\.be/|[?&]v=)[A-Za-z0-9_-]{11}' | head -n 1 |
+            sed 's/^.*[/=]//')
+    fi
+
+    [ -n "$id" ] || return 1
+    printf '%s' "$id"
+}
+
 # Fetches (once per file) the yt-dlp JSON for a "... [videoid].mp3" name into
 # $WORK_DIR/youtube.json. Returns 1 if there is no ID or the lookup fails.
 youtube_json() {
     local input="$1"
-    local base video_id ytdlp raw
+    local video_id ytdlp raw
 
     raw="$WORK_DIR/youtube.json"
     [ -s "$raw" ] && return 0
     [ -e "$WORK_DIR/youtube.failed" ] && return 1
 
-    base=$(basename "$input")
-    case "$base" in
-        *\[???????????\].mp3|*\[???????????\].MP3) ;;
-        *) return 1 ;;
-    esac
-
-    video_id=${base%\]*}
-    video_id=${video_id##*\[}
+    video_id=$(youtube_id_of "$input") || return 1
 
     ytdlp=$(find_ytdlp) || {
         echo "yt-dlp not found. Skipping YouTube metadata."
@@ -1022,7 +1049,7 @@ write_tags() {
     if [ -n "$EXPLICIT_LEVEL" ]; then
         ffmpeg_args+=(
             -metadata "itunesadvisory=1"
-            -metadata "comment=Explicit/17+ concern ($EXPLICIT_LEVEL): $EXPLICIT_REASON"
+            -metadata "explicit_reason=$EXPLICIT_LEVEL: $EXPLICIT_REASON"
         )
     fi
 

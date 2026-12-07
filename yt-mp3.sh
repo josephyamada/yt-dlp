@@ -192,6 +192,9 @@ done < <(
         -f bestaudio \
         --audio-format mp3 \
         --audio-quality 0 \
+        -o "%(title)s [%(id)s].%(ext)s" \
+        --embed-metadata \
+        --parse-metadata "%(id)s:%(meta_youtube_id)s" \
         --ignore-errors \
         -P "$DOWNLOAD_DIR" \
         --sponsorblock-remove music_offtopic,sponsor,intro,outro \
