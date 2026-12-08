@@ -97,8 +97,8 @@ Identification:
   Claude and filename guesses are marked [m] in the title tag and filename.
 
 Options:
-  -y, --yes          Non-interactive: skip existing destinations;
-                     rename and update metadata on other files.
+  -y, --yes          Non-interactive: rename and update metadata; if the
+                     destination exists, keep both (adds [videoid] or (n)).
 
 Overwrite decision:
   -o, --overwrite    Always overwrite existing destinations.
@@ -266,6 +266,12 @@ identify_audd() {
         return 1
     fi
 
+    # A flag file lets a parent script (yt-mp3.sh) share "quota reached"
+    # across the separate identify-mp3.sh processes it starts per song.
+    if [ -n "${AUDD_QUOTA_FLAG:-}" ] && [ -e "$AUDD_QUOTA_FLAG" ]; then
+        AUDD_QUOTA_EXHAUSTED=1
+    fi
+
     if [ "$AUDD_QUOTA_EXHAUSTED" -eq 1 ]; then
         echo "AudD skipped (quota reached earlier in this run)."
         AUDD_QUOTA_HIT=1
@@ -344,6 +350,7 @@ identify_audd() {
             echo "=============================================="
             AUDD_QUOTA_HIT=1
             AUDD_QUOTA_EXHAUSTED=1
+            [ -n "${AUDD_QUOTA_FLAG:-}" ] && : > "$AUDD_QUOTA_FLAG"
             echo "AUDD QUOTA / API LIMIT REACHED"
             echo "=============================================="
             [ -n "$error_code" ] &&
@@ -1227,6 +1234,10 @@ process_file_inner() {
         return 1
     }
 
+    # Fetch the YouTube metadata first (cached for the content check and the
+    # Claude step). Not an error if there is no video ID or no network.
+    youtube_json "$input_path" || true
+
     local sample="$WORK_DIR/sample.mp3"
     local audd_response="$WORK_DIR/audd.json"
     local acr_response="$WORK_DIR/acrcloud.json"
@@ -1335,21 +1346,25 @@ process_file_inner() {
 
     local output_path="$directory/${clean_artist} - ${clean_title}.mp3"
 
-    # If another file in this run already produced this name, keep both:
-    # append the YouTube video ID from the source filename, else a counter.
+    # Keep both files (never overwrite silently) when the name was already
+    # produced earlier in this run, or when it exists on disk and we are
+    # non-interactive (--yes) without an explicit overwrite. The new name gets
+    # the YouTube video ID, else a counter.
     local collision=""
-    if [ -n "$SUMMARY_FILE" ] && [ "$output_path" != "$input_path" ] &&
-       run_created_path "$output_path"; then
+    local why=""
+    if [ "$output_path" != "$input_path" ]; then
+        if [ -n "$SUMMARY_FILE" ] && run_created_path "$output_path"; then
+            why="Name already used earlier in this run"
+        elif [ -e "$output_path" ] && [ "$YES" -eq 1 ] &&
+             [ "$REMEMBER_OVERWRITE" = "ask" ]; then
+            why="Destination already exists"
+        fi
+    fi
+
+    if [ -n "$why" ]; then
         local stem="${output_path%.mp3}"
         local video_id=""
-        local in_base
-        in_base=$(basename "$input_path")
-        case "$in_base" in
-            *\[???????????\].mp3|*\[???????????\].MP3)
-                video_id=${in_base%\]*}
-                video_id=${video_id##*\[}
-                ;;
-        esac
+        video_id=$(youtube_id_of "$input_path" 2>/dev/null)
 
         local candidate=""
         if [ -n "$video_id" ]; then
@@ -1363,7 +1378,7 @@ process_file_inner() {
             n=$((n + 1))
         done
 
-        echo "Name already used earlier in this run; using: $candidate"
+        echo "$why; keeping both, using: $candidate"
         output_path="$candidate"
         collision="name collision, kept both"
     fi
