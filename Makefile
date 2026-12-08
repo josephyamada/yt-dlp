@@ -18,7 +18,7 @@ pypi-files: AUTHORS Changelog.md LICENSE README.md README.txt supportedsites \
         doc issuetemplates supportedsites ot offlinetest codetest test \
         tar pypi-files lazy-extractors install uninstall \
         all-extra yt-dlp-extra current-ejs-version \
-        install-mp3-deps set-key
+        install-mp3-deps check-mp3-deps set-key
 
 .IGNORE: current-ejs-version
 .SILENT: current-ejs-version
@@ -70,15 +70,40 @@ install: lazy-extractors yt-dlp yt-dlp.1 completions
 	mkdir -p $(DESTDIR)$(SHAREDIR)/fish/vendor_completions.d
 	install -m644 completions/fish/yt-dlp.fish $(DESTDIR)$(SHAREDIR)/fish/vendor_completions.d/yt-dlp.fish
 
-# Homebrew packages needed by identify-mp3.sh, normalize-mp3.sh, yt-mp3.sh
-MP3_BREW_PACKAGES = ffmpeg jq curl openssl rsgain deno
+# Tools needed by identify-mp3.sh, normalize-mp3.sh and yt-mp3.sh, as
+# command:homebrew-package pairs. The scripts run `make check-mp3-deps`
+# (and offer `make install-mp3-deps`) when one of them is missing.
+MP3_DEPS ?= ffmpeg:ffmpeg ffprobe:ffmpeg jq:jq curl:curl openssl:openssl rsgain:rsgain deno:deno
+# Nice to have; reported but never installed or required.
+MP3_OPTIONAL ?= claude yt-dlp
 # Verify a new AudD API token and save it to .env
 set-key:
 	./set-audd-key.sh
 
+check-mp3-deps:
+	@missing=0; \
+	for pair in $(MP3_DEPS); do \
+	  cmd=$${pair%%:*}; pkg=$${pair#*:}; \
+	  if command -v $$cmd >/dev/null 2>&1; then echo "  ok        $$cmd"; \
+	  else echo "  MISSING   $$cmd  (brew install $$pkg)"; missing=1; fi; \
+	done; \
+	for cmd in $(MP3_OPTIONAL); do \
+	  if command -v $$cmd >/dev/null 2>&1; then echo "  ok        $$cmd (optional)"; \
+	  else echo "  not found $$cmd (optional)"; fi; \
+	done; \
+	exit $$missing
+
+# Installs only what check-mp3-deps reports as missing.
 install-mp3-deps:
-	@command -v brew >/dev/null 2>&1 || { echo "Homebrew is required: https://brew.sh" >&2; exit 1; }
-	brew install $(MP3_BREW_PACKAGES)
+	@pkgs=""; \
+	for pair in $(MP3_DEPS); do \
+	  cmd=$${pair%%:*}; pkg=$${pair#*:}; \
+	  command -v $$cmd >/dev/null 2>&1 && continue; \
+	  case " $$pkgs " in *" $$pkg "*) ;; *) pkgs="$$pkgs $$pkg" ;; esac; \
+	done; \
+	if [ -z "$$pkgs" ]; then echo "All MP3 script dependencies are installed."; exit 0; fi; \
+	command -v brew >/dev/null 2>&1 || { echo "Homebrew is required: https://brew.sh" >&2; exit 1; }; \
+	echo "brew install$$pkgs"; brew install $$pkgs
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/yt-dlp

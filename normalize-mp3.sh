@@ -65,16 +65,17 @@ if [ "${#inputs[@]}" -eq 0 ]; then
     inputs[0]="."
 fi
 
-if ! command -v rsgain >/dev/null 2>&1; then
-    cat >&2 <<'EOF'
-Error: rsgain is not installed or is not in PATH.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -f "$SCRIPT_DIR/mp3-deps.sh" ]; then
+    # shellcheck source=mp3-deps.sh
+    . "$SCRIPT_DIR/mp3-deps.sh"
+else
+    ensure_mp3_deps() { command -v "$1" >/dev/null 2>&1; }
+fi
 
-On macOS with Homebrew, install it with:
-  brew install rsgain
-
-Project and installation information:
-  https://github.com/complexlogic/rsgain
-EOF
+# Runs `make check-mp3-deps` and offers `make install-mp3-deps` if missing.
+if ! ensure_mp3_deps rsgain; then
+    echo "Error: rsgain is not installed (https://github.com/complexlogic/rsgain)." >&2
     exit 1
 fi
 

@@ -48,6 +48,13 @@ if [[ -f "$SCRIPT_DIR/load-env.sh" ]]; then
     load_env
 fi
 
+if [[ -f "$SCRIPT_DIR/mp3-deps.sh" ]]; then
+    # shellcheck source=mp3-deps.sh
+    . "$SCRIPT_DIR/mp3-deps.sh"
+else
+    ensure_mp3_deps() { :; }
+fi
+
 DOWNLOAD_DIR="${DOWNLOAD_DIR:-$HOME/Downloads}"
 PLAYLIST_FLAG="--yes-playlist"
 PLAYLIST_MAX="${YT_PLAYLIST_MAX:-100}"
@@ -116,11 +123,13 @@ if [[ $DO_NORMALIZE -eq 1 ]]; then
         echo "Error: Normalize script not found: $NORMALIZE_SCRIPT" >&2
         exit 1
     fi
-    if ! command -v rsgain >/dev/null 2>&1; then
-        echo "Warning: rsgain not installed; skipping normalization (make install-mp3-deps)."
+    if ! ensure_mp3_deps rsgain; then
+        echo "Warning: rsgain not installed; skipping normalization."
         DO_NORMALIZE=0
     fi
 fi
+
+ensure_mp3_deps ffmpeg jq curl || exit 1
 
 mkdir -p "$DOWNLOAD_DIR"
 

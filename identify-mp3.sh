@@ -15,6 +15,13 @@ else
     load_env() { :; }
 fi
 
+if [ -f "$SCRIPT_DIR/mp3-deps.sh" ]; then
+    # shellcheck source=mp3-deps.sh
+    . "$SCRIPT_DIR/mp3-deps.sh"
+else
+    ensure_mp3_deps() { :; }
+fi
+
 AUDD_API_URL="https://api.audd.io/"
 ACRCLOUD_PATH="/v1/identify"
 ORIGINAL_ARTIST=""
@@ -140,6 +147,9 @@ EOF
 check_dependencies() {
     local missing=""
     local cmd
+
+    # Missing installable tools: run the check through make and offer to install.
+    ensure_mp3_deps curl ffmpeg jq openssl || exit 1
 
     local dependencies=(
         curl
